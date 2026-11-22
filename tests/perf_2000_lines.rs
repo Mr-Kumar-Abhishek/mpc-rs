@@ -1,4 +1,4 @@
-use mpc::*;
+use micro_parser_combinators_rust::*;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 

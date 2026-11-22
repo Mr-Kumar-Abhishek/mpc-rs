@@ -2,6 +2,7 @@
 
 A lightweight and powerful Parser Combinator library for Rust, ported from the C library [mpc](https://github.com/orangeduck/mpc).
 
+[![Crates.io](https://img.shields.io/crates/v/micro-parser-combinators-rust)](https://crates.io/crates/micro-parser-combinators-rust)
 [![Rust](https://img.shields.io/badge/rust-1.70%2B-orange)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![GitHub Pages](https://img.shields.io/badge/docs-gh--pages-brightgreen)](https://mr-kumar-abhishek.github.io/mpc-rs/)
@@ -46,14 +47,14 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-mpc = { path = "../mpc-rs" }  # Adjust path as needed
+micro-parser-combinators-rust = "0.1"
 ```
 
-Or for a published version (when available):
+Or to use a local checkout:
 
 ```toml
 [dependencies]
-mpc = "0.1"
+micro-parser-combinators-rust = { path = "../mpc-rs" }  # Adjust path as needed
 ```
 
 ## Quick Start
@@ -61,7 +62,7 @@ mpc = "0.1"
 Here's how to create a simple mathematical expression parser:
 
 ```rust
-use mpc::*;
+use micro_parser_combinators_rust::*;
 
 fn main() {
     // Define basic parsers
@@ -210,7 +211,7 @@ pub enum MpcResult {
 ### Simple Calculator
 
 ```rust
-use mpc::*;
+use micro_parser_combinators_rust::*;
 
 fn main() {
     let number = mpc_digits();
@@ -236,7 +237,7 @@ fn main() {
 ### JSON-like Parser
 
 ```rust
-use mpc::*;
+use micro_parser_combinators_rust::*;
 
 // Simplified JSON parser
 fn json_value() -> MpcParser {

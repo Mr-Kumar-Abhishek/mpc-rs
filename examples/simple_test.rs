@@ -1,4 +1,4 @@
-use mpc::*;
+use micro_parser_combinators_rust::*;
 
 fn main() {
     // Test char parser

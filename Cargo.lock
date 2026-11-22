@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "mpc"
+name = "micro-parser-combinators-rust"
 version = "0.1.0"

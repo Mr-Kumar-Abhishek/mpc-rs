@@ -1,12 +1,25 @@
 [package]
-name = "mpc"
+name = "micro-parser-combinators-rust"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.70"
 authors = ["Abhishek Kumar <mr.kumar.abhishek@outlook.in>"]
 license = "MIT"
 description = "A lightweight and powerful Parser Combinator library for Rust"
-repository = "https://github.com/Mr-Kumar-Abhishek/mpc-rs"  
+readme = "README.md"
+homepage = "https://mr-kumar-abhishek.github.io/mpc-rs/"
+repository = "https://github.com/Mr-Kumar-Abhishek/mpc-rs"
+documentation = "https://docs.rs/micro-parser-combinators-rust"
+keywords = ["parser", "combinator", "parser-combinator", "mpc", "ast"]
+categories = ["parsing", "text-processing"]
+exclude = [
+    ".github/",
+    "docs/",
+    "report/",
+    "COCOMO-cost-estimate.md",
+    "SDLC-SDD-Agile-TDD.md",
+]
 
 [lib]
-name = "mpc"
+name = "micro_parser_combinators_rust"
 path = "src/lib.rs"
