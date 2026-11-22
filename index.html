@@ -352,7 +352,7 @@
         </div>
       </div>
       <div class="actions">
-        <a class="btn primary" href="./mpc/index.html">Rustdoc API</a>
+        <a class="btn primary" href="./micro_parser_combinators_rust/index.html">Rustdoc API</a>
         <a class="btn" href="https://github.com/Mr-Kumar-Abhishek/mpc-rs" target="_blank" rel="noopener">GitHub Repo</a>
         <button class="btn" id="theme-toggle" type="button" aria-label="Toggle theme">Light Mode</button>
       </div>
@@ -381,7 +381,7 @@
       <div class="hero-grid">
         <div class="stat-card">
           <div class="stat-label">Crate &amp; Edition</div>
-          <div class="stat-value"><code>mpc</code> v0.1.0 (2021)</div>
+          <div class="stat-value"><code>micro-parser-combinators-rust</code> v0.1.0</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Codebase Size</div>
@@ -426,10 +426,12 @@
 
       <h3>Installation</h3>
       <pre><code>[dependencies]
-mpc = { path = "../mpc-rs" }  # Adjust path as needed</code></pre>
+micro-parser-combinators-rust = "0.1"
+# Or from a local checkout:
+# micro-parser-combinators-rust = { path = "../mpc-rs" }</code></pre>
 
       <h3>Quick Start: Mathematical Expression Parser</h3>
-      <pre><code>use mpc::*;
+      <pre><code>use micro_parser_combinators_rust::*;
 
 fn main() {
     let number = mpc_digits();
@@ -885,7 +887,7 @@ cargo package --list</code></pre>
   <footer>
     <span>mpc-rs · MIT License · Ported from Daniel Holden's <code>mpc</code></span>
     <span>
-      <a href="./mpc/index.html">Rustdoc API</a> ·
+      <a href="./micro_parser_combinators_rust/index.html">Rustdoc API</a> ·
       <a href="https://github.com/Mr-Kumar-Abhishek/mpc-rs" target="_blank" rel="noopener">Repository</a>
     </span>
   </footer>

@@ -1,2 +1,2 @@
-window.ALL_CRATES = ["mpc"];
-//{"start":21,"fragment_lengths":[5]}
+window.ALL_CRATES = ["micro_parser_combinators_rust"];
+//{"start":21,"fragment_lengths":[31]}

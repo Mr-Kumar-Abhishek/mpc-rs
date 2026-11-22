@@ -1,9 +1,9 @@
 (function() {
-    const implementors = Object.fromEntries([["mpc",[["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.100.0/core/marker/trait.StructuralPartialEq.html\" title=\"trait core::marker::StructuralPartialEq\">StructuralPartialEq</a> for <a class=\"struct\" href=\"mpc/struct.MpcAst.html\" title=\"struct mpc::MpcAst\">MpcAst</a>",0],["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.100.0/core/marker/trait.StructuralPartialEq.html\" title=\"trait core::marker::StructuralPartialEq\">StructuralPartialEq</a> for <a class=\"struct\" href=\"mpc/struct.MpcState.html\" title=\"struct mpc::MpcState\">MpcState</a>",0]]]]);
+    const implementors = Object.fromEntries([["micro_parser_combinators_rust",[["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.100.0/core/marker/trait.StructuralPartialEq.html\" title=\"trait core::marker::StructuralPartialEq\">StructuralPartialEq</a> for <a class=\"struct\" href=\"micro_parser_combinators_rust/struct.MpcAst.html\" title=\"struct micro_parser_combinators_rust::MpcAst\">MpcAst</a>",0],["impl <a class=\"trait\" href=\"https://doc.rust-lang.org/1.100.0/core/marker/trait.StructuralPartialEq.html\" title=\"trait core::marker::StructuralPartialEq\">StructuralPartialEq</a> for <a class=\"struct\" href=\"micro_parser_combinators_rust/struct.MpcState.html\" title=\"struct micro_parser_combinators_rust::MpcState\">MpcState</a>",0]]]]);
     if (window.register_implementors) {
         window.register_implementors(implementors);
     } else {
         window.pending_implementors = implementors;
     }
 })()
-//{"start":59,"fragment_lengths":[587]}
+//{"start":59,"fragment_lengths":[717]}
