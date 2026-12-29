@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE wml PUBLIC "-//WAPFORUM//DTD WML 1.1//EN" "http://www.wapforum.org/DTD/wml_1.1.xml">
+<wml>
+  <card id="main" title="mpc-rs">
+    <p><b>mpc-rs</b><br/>Rust Parser Combinators</p>
+    <p>
+      - mpc_new / mpca_lang<br/>
+      - mpc_parse_prefix<br/>
+      - TypedParser &amp; trivia<br/>
+      - 28 unit + 5 perf tests
+    </p>
+    <p>
+      <a href="html3.html">HTML 3.2</a> | <a href="html4.html">HTML 4.01</a>
+    </p>
+  </card>
+</wml>
