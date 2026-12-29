@@ -134,6 +134,7 @@ pub struct MpcAst {
     pub tag: String,
     pub contents: String,
     pub state: MpcState,
+    pub end_state: MpcState,
     pub children_num: i32,
     pub children: Vec<Box<MpcAst>>,
 }
@@ -144,9 +145,15 @@ impl MpcAst {
             tag: tag.to_string(),
             contents: contents.to_string(),
             state: MpcState::default(),
+            end_state: MpcState::default(),
             children_num: 0,
             children: Vec::new(),
         }
+    }
+
+    /// Returns the `(start, end)` `MpcState` span covered by this AST node.
+    pub fn span(&self) -> (MpcState, MpcState) {
+        (self.state, self.end_state)
     }
 
     pub fn add_child(&mut self, child: MpcAst) {
@@ -460,9 +467,11 @@ impl MpcParser {
                 let start_state = input.state;
                 match parser.parse(input) {
                     MpcResult::Ok(val) => {
+                        let end_state = input.state;
                         let val = match val.downcast::<MpcAst>() {
                             Ok(mut ast) => {
                                 ast.add_tag(tag);
+                                ast.end_state = end_state;
                                 return MpcResult::Ok(ast);
                             }
                             Err(val) => val,
@@ -472,6 +481,7 @@ impl MpcParser {
                             Err(_) => MpcAst::new(tag, ""),
                         };
                         ast.state = start_state;
+                        ast.end_state = end_state;
                         MpcResult::Ok(Box::new(ast))
                     }
                     MpcResult::Err(e) => MpcResult::Err(e),
@@ -481,6 +491,7 @@ impl MpcParser {
                 let start_state = input.state;
                 match parser.parse(input) {
                     MpcResult::Ok(val) => {
+                        let end_state = input.state;
                         let val = match val.downcast::<MpcAst>() {
                             Ok(mut ast) => {
                                 if ast.tag.is_empty() {
@@ -488,6 +499,7 @@ impl MpcParser {
                                 } else if ast.tag != ">" && !ast.tag.starts_with(">|") {
                                     ast.tag = format!(">|{}", ast.tag);
                                 }
+                                ast.end_state = end_state;
                                 return MpcResult::Ok(ast);
                             }
                             Err(val) => val,
@@ -497,6 +509,7 @@ impl MpcParser {
                             Err(_) => MpcAst::new(">", ""),
                         };
                         ast.state = start_state;
+                        ast.end_state = end_state;
                         MpcResult::Ok(Box::new(ast))
                     }
                     MpcResult::Err(e) => MpcResult::Err(e),
@@ -756,6 +769,7 @@ pub fn mpcf_fold_ast(_n: i32, xs: Vec<MpcVal>) -> MpcVal {
     }
     let mut parent = MpcAst::new("", "");
     parent.state = children[0].state;
+    parent.end_state = children.last().unwrap().end_state;
     for child in children {
         parent.add_child(child);
     }
@@ -1324,6 +1338,24 @@ mod tests {
                 assert!(msg.contains("received 'x'"));
             }
             MpcResult::Ok(_) => panic!("expected parse error"),
+        }
+    }
+
+    #[test]
+    fn ast_records_start_and_end_state_spans() {
+        let num = mpca_tag(mpc_digits(), "num");
+        let op = mpca_tag(mpc_oneof("+-"), "op");
+        let expr = mpca_root(mpca_tag(mpc_and(vec![num.clone(), op, num], mpcf_fold_ast), "expr"));
+        match mpc_parse("span.mpc", "12+345", &expr) {
+            MpcResult::Ok(val) => {
+                let ast = val.downcast_ref::<MpcAst>().unwrap();
+                let (s, e) = ast.span();
+                assert_eq!((s.pos, s.row, s.col), (0, 0, 0));
+                assert_eq!((e.pos, e.row, e.col), (6, 0, 6));
+                assert_eq!(ast.children[2].state.pos, 3);
+                assert_eq!(ast.children[2].end_state.pos, 6);
+            }
+            MpcResult::Err(e) => panic!("unexpected err: {e}"),
         }
     }
 
