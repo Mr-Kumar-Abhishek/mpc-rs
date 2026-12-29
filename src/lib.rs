@@ -1129,6 +1129,175 @@ impl<T: 'static> TypedParser<T> {
     }
 }
 
+/// Operator associativity for `PrattParser`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assoc {
+    Left,
+    Right,
+}
+
+struct PrefixRule<T: 'static> {
+    op: MpcParser,
+    prec: u8,
+    reduce: Rc<dyn Fn(T) -> T>,
+}
+
+struct PostfixRule<T: 'static> {
+    op: MpcParser,
+    prec: u8,
+    reduce: Rc<dyn Fn(T) -> T>,
+}
+
+struct InfixRule<T: 'static> {
+    op: MpcParser,
+    prec: u8,
+    assoc: Assoc,
+    reduce: Rc<dyn Fn(T, T) -> T>,
+}
+
+/// Declarative precedence-climbing / Pratt expression parser builder on top of `TypedParser<T>`.
+pub struct PrattParser<T: 'static> {
+    atom: TypedParser<T>,
+    prefixes: Vec<PrefixRule<T>>,
+    postfixes: Vec<PostfixRule<T>>,
+    infixes: Vec<InfixRule<T>>,
+}
+
+impl<T: 'static> PrattParser<T> {
+    pub fn new(atom: TypedParser<T>) -> Self {
+        Self {
+            atom,
+            prefixes: Vec::new(),
+            postfixes: Vec::new(),
+            infixes: Vec::new(),
+        }
+    }
+
+    pub fn prefix<F>(mut self, op: MpcParser, prec: u8, reduce: F) -> Self
+    where
+        F: Fn(T) -> T + 'static,
+    {
+        self.prefixes.push(PrefixRule {
+            op,
+            prec,
+            reduce: Rc::new(reduce),
+        });
+        self
+    }
+
+    pub fn postfix<F>(mut self, op: MpcParser, prec: u8, reduce: F) -> Self
+    where
+        F: Fn(T) -> T + 'static,
+    {
+        self.postfixes.push(PostfixRule {
+            op,
+            prec,
+            reduce: Rc::new(reduce),
+        });
+        self
+    }
+
+    pub fn infix_left<F>(mut self, op: MpcParser, prec: u8, reduce: F) -> Self
+    where
+        F: Fn(T, T) -> T + 'static,
+    {
+        self.infixes.push(InfixRule {
+            op,
+            prec,
+            assoc: Assoc::Left,
+            reduce: Rc::new(reduce),
+        });
+        self
+    }
+
+    pub fn infix_right<F>(mut self, op: MpcParser, prec: u8, reduce: F) -> Self
+    where
+        F: Fn(T, T) -> T + 'static,
+    {
+        self.infixes.push(InfixRule {
+            op,
+            prec,
+            assoc: Assoc::Right,
+            reduce: Rc::new(reduce),
+        });
+        self
+    }
+
+    pub fn build(self) -> TypedParser<T> {
+        let state = Rc::new(self);
+        fn parse_bp<T: 'static>(
+            pratt: &Rc<PrattParser<T>>,
+            input: &mut MpcInput<'_>,
+            min_bp: u8,
+        ) -> Result<T, MpcErr> {
+            let mut lhs: Option<T> = None;
+            for pre in &pratt.prefixes {
+                let saved_pos = input.pos;
+                let saved_state = input.state;
+                if let MpcResult::Ok(_) = pre.op.parse(input) {
+                    let rhs = parse_bp(pratt, input, pre.prec)?;
+                    lhs = Some((pre.reduce)(rhs));
+                    break;
+                }
+                input.pos = saved_pos;
+                input.state = saved_state;
+            }
+            let mut lhs = match lhs {
+                Some(v) => v,
+                None => (pratt.atom.func)(input)?,
+            };
+
+            loop {
+                let mut matched_postfix = false;
+                for post in &pratt.postfixes {
+                    if post.prec < min_bp {
+                        continue;
+                    }
+                    let saved_pos = input.pos;
+                    let saved_state = input.state;
+                    if let MpcResult::Ok(_) = post.op.parse(input) {
+                        lhs = (post.reduce)(lhs);
+                        matched_postfix = true;
+                        break;
+                    }
+                    input.pos = saved_pos;
+                    input.state = saved_state;
+                }
+                if matched_postfix {
+                    continue;
+                }
+
+                let mut matched_infix = false;
+                for inf in &pratt.infixes {
+                    if inf.prec < min_bp {
+                        continue;
+                    }
+                    let saved_pos = input.pos;
+                    let saved_state = input.state;
+                    if let MpcResult::Ok(_) = inf.op.parse(input) {
+                        let next_bp = match inf.assoc {
+                            Assoc::Left => inf.prec.saturating_add(1),
+                            Assoc::Right => inf.prec,
+                        };
+                        let rhs = parse_bp(pratt, input, next_bp)?;
+                        lhs = (inf.reduce)(lhs, rhs);
+                        matched_infix = true;
+                        break;
+                    }
+                    input.pos = saved_pos;
+                    input.state = saved_state;
+                }
+                if !matched_infix {
+                    break;
+                }
+            }
+            Ok(lhs)
+        }
+
+        TypedParser::new(move |input| parse_bp(&state, input, 0))
+    }
+}
+
 // Common Fold Functions
 
 pub fn mpcf_strfold(_n: i32, xs: Vec<MpcVal>) -> MpcVal {
@@ -2319,6 +2488,23 @@ mod tests {
             }
             MpcResult::Ok(_) => panic!("expected fatal cut error"),
         }
+    }
+
+    #[test]
+    fn pratt_expression_parser_handles_precedence_and_associativity() {
+        let atom = TypedParser::<String>::from_mpc(mpc_tok(mpc_digits()))
+            .map(|s| s.parse::<i64>().unwrap());
+        let expr = PrattParser::new(atom)
+            .prefix(mpc_sym("-"), 5, |x| -x)
+            .postfix(mpc_sym("!"), 6, |x| x * 10)
+            .infix_left(mpc_sym("+"), 1, |a, b| a + b)
+            .infix_left(mpc_sym("*"), 2, |a, b| a * b)
+            .infix_right(mpc_sym("^"), 3, |a, b| a.pow(b as u32))
+            .build();
+
+        assert_eq!(expr.parse("p", "1 + 2 * 3").unwrap(), 7);
+        assert_eq!(expr.parse("p", "2 ^ 3 ^ 2").unwrap(), 512);
+        assert_eq!(expr.parse("p", "-3! + 5").unwrap(), -25);
     }
 
     trait ExpectOkStr {
