@@ -11,7 +11,7 @@
 <P>
 Lightweight, zero-dependency Rust parser combinator library ported from Daniel Holden's C mpc, powering the 1963 CPL compiler.
 </P>
-<H2>Enhancements (#1-#7)</H2>
+<H2>Enhancements (#1-#13)</H2>
 <DL>
 <DT>#1 mpc_new / mpc_define
 <DD>Recursive and self-referential grammars
@@ -27,6 +27,18 @@ Lightweight, zero-dependency Rust parser combinator library ported from Daniel H
 <DD>Configurable comment and trivia skipping
 <DT>#7 MpcAst span()
 <DD>Start..end MpcState span ranges on AST nodes
+<DT>#8 mpc_istring / mpc_ikeyword
+<DD>Case-insensitive string and keyword combinators
+<DT>#9 mpc_string_lit_with
+<DD>Configurable escape character for string/char literals
+<DT>#10 mpc_parse_input
+<DD>Streaming cursor API preserving multiline row/col
+<DT>#11 mpc_cut / mpc_expect
+<DD>Non-backtracking fatal syntax errors
+<DT>#12 PrattParser
+<DD>Precedence-climbing expression combinator
+<DT>#13 mpc_uint / mpc_bin / mpc_radix
+<DD>Unsigned and custom-prefix radix literal parsers
 </DL>
 <H2>Links</H2>
 <UL>

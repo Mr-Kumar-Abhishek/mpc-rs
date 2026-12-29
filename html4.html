@@ -34,7 +34,7 @@
     </div>
     <h1>mpc-rs — Micro Parser Combinators for Rust</h1>
     <p>Lightweight, zero-dependency Rust parser combinator library ported from Daniel Holden's C <code>mpc</code>, powering the 1963 CPL compiler.</p>
-    <h2>Enhancement Combinators (#1–#7)</h2>
+    <h2>Enhancement Combinators (#1–#13)</h2>
     <table summary="mpc-rs enhancement features">
       <tr><th>Issue</th><th>API</th><th>Purpose</th></tr>
       <tr><td>#1</td><td><code>mpc_new</code> / <code>mpc_define</code></td><td>Recursive grammars</td></tr>
@@ -44,6 +44,12 @@
       <tr><td>#5</td><td><code>TypedParser&lt;T&gt;</code></td><td>Typed closure folds</td></tr>
       <tr><td>#6</td><td><code>mpc_trivia</code></td><td>Comments &amp; trivia</td></tr>
       <tr><td>#7</td><td><code>MpcAst::span()</code></td><td>Start..end state</td></tr>
+      <tr><td>#8</td><td><code>mpc_ikeyword</code></td><td>Case-insensitive keywords</td></tr>
+      <tr><td>#9</td><td><code>mpc_string_lit_with</code></td><td>Configurable escapes</td></tr>
+      <tr><td>#10</td><td><code>mpc_parse_input</code></td><td>Streaming cursor</td></tr>
+      <tr><td>#11</td><td><code>mpc_cut</code> / <code>mpc_expect</code></td><td>Fatal non-backtracking</td></tr>
+      <tr><td>#12</td><td><code>PrattParser&lt;T&gt;</code></td><td>Precedence climbing</td></tr>
+      <tr><td>#13</td><td><code>mpc_uint</code> / <code>mpc_radix</code></td><td>Unsigned &amp; radix literals</td></tr>
     </table>
     <p><small>
       <a href="https://github.com/Mr-Kumar-Abhishek/mpc-rs" target="_blank" rel="noopener noreferrer">GitHub Repo</a> |
