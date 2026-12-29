@@ -4,6 +4,8 @@
 //!
 //! This is a port of the C library mpc (<https://github.com/orangeduck/mpc>)
 
+use std::rc::Rc;
+
 pub type MpcVal = Box<dyn std::any::Any>;
 
 /// State Type
@@ -108,6 +110,8 @@ pub enum MpcParserType {
     SepBy(Box<MpcParser>, Box<MpcParser>, fn(i32, Vec<MpcVal>) -> MpcVal),  // Separated by
     SepBy1(Box<MpcParser>, Box<MpcParser>, fn(i32, Vec<MpcVal>) -> MpcVal),  // One or more separated by
     Not(Box<MpcParser>),  // Zero-width negative lookahead
+    Apply(Box<MpcParser>, Rc<dyn Fn(MpcVal) -> MpcVal>),  // Closure transform
+    AndFn(Vec<Box<MpcParser>>, Rc<dyn Fn(i32, Vec<MpcVal>) -> MpcVal>),  // Sequence with closure fold
     // AST Building
     Tag(Box<MpcParser>, String),  // Add tag to result
     Root(Box<MpcParser>),  // Make root of AST
@@ -658,6 +662,26 @@ impl MpcParser {
                     MpcResult::Err(_) => MpcResult::Ok(Box::new(())),
                 }
             }
+            MpcParserType::Apply(ref parser, ref f) => match parser.parse(input) {
+                MpcResult::Ok(val) => MpcResult::Ok(f(val)),
+                MpcResult::Err(e) => MpcResult::Err(e),
+            },
+            MpcParserType::AndFn(ref parsers, ref fold) => {
+                let saved_pos = input.pos;
+                let saved_state = input.state;
+                let mut results = Vec::new();
+                for parser in parsers {
+                    match parser.parse(input) {
+                        MpcResult::Ok(val) => results.push(val),
+                        MpcResult::Err(e) => {
+                            input.pos = saved_pos;
+                            input.state = saved_state;
+                            return MpcResult::Err(e);
+                        }
+                    }
+                }
+                MpcResult::Ok(fold(results.len() as i32, results))
+            }
         }
     }
 }
@@ -833,6 +857,125 @@ pub fn mpc_trivia(comments: Vec<MpcParser>) -> MpcParser {
 /// Parse `parser` surrounded by custom `trivia` (e.g., whitespace + comments).
 pub fn mpc_tok_with(parser: MpcParser, trivia: MpcParser) -> MpcParser {
     mpc_between(trivia.clone(), trivia, parser)
+}
+
+/// Transform an `MpcParser` output with a closure (no static function pointer required).
+pub fn mpc_apply<F>(parser: MpcParser, f: F) -> MpcParser
+where
+    F: Fn(MpcVal) -> MpcVal + 'static,
+{
+    MpcParser {
+        name: format!("apply:{}", parser.name),
+        parser_type: MpcParserType::Apply(Box::new(parser), Rc::new(f)),
+    }
+}
+
+/// Sequence parsers with a closure fold (`Fn(i32, Vec<MpcVal>) -> MpcVal`).
+pub fn mpc_and_fn<F>(parsers: Vec<MpcParser>, fold: F) -> MpcParser
+where
+    F: Fn(i32, Vec<MpcVal>) -> MpcVal + 'static,
+{
+    MpcParser {
+        name: "and_fn".to_string(),
+        parser_type: MpcParserType::AndFn(parsers.into_iter().map(Box::new).collect(), Rc::new(fold)),
+    }
+}
+
+/// Strongly-typed parser combinator wrapper eliminating `Box<dyn Any>` downcasting.
+#[derive(Clone)]
+pub struct TypedParser<T: 'static> {
+    func: Rc<dyn Fn(&mut MpcInput<'_>) -> Result<T, MpcErr>>,
+}
+
+impl<T: 'static> TypedParser<T> {
+    pub fn new<F>(f: F) -> Self
+    where
+        F: Fn(&mut MpcInput<'_>) -> Result<T, MpcErr> + 'static,
+    {
+        Self { func: Rc::new(f) }
+    }
+
+    /// Wrap an `MpcParser` that yields `T` (e.g., `String` or `MpcAst`).
+    pub fn from_mpc(parser: MpcParser) -> Self {
+        Self::new(move |input| match parser.parse(input) {
+            MpcResult::Ok(val) => val.downcast::<T>().map(|b| *b).map_err(|_| {
+                MpcErr::new(
+                    input.state,
+                    vec![],
+                    "typed parser downcast mismatch".to_string(),
+                    '\0',
+                )
+            }),
+            MpcResult::Err(e) => Err(e),
+        })
+    }
+
+    pub fn parse(&self, filename: &str, input_str: &str) -> Result<T, MpcErr> {
+        let mut input = MpcInput::new(filename, input_str);
+        (self.func)(&mut input).map_err(|mut e| {
+            if e.filename.is_empty() {
+                e.filename = filename.to_string();
+            }
+            e
+        })
+    }
+
+    pub fn map<U: 'static, F>(self, f: F) -> TypedParser<U>
+    where
+        F: Fn(T) -> U + 'static,
+    {
+        TypedParser::new(move |input| (self.func)(input).map(&f))
+    }
+
+    pub fn and<U: 'static>(self, other: TypedParser<U>) -> TypedParser<(T, U)> {
+        TypedParser::new(move |input| {
+            let saved_pos = input.pos;
+            let saved_state = input.state;
+            let a = (self.func)(input)?;
+            match (other.func)(input) {
+                Ok(b) => Ok((a, b)),
+                Err(e) => {
+                    input.pos = saved_pos;
+                    input.state = saved_state;
+                    Err(e)
+                }
+            }
+        })
+    }
+
+    pub fn or(self, other: TypedParser<T>) -> TypedParser<T> {
+        TypedParser::new(move |input| {
+            let saved_pos = input.pos;
+            let saved_state = input.state;
+            match (self.func)(input) {
+                Ok(v) => Ok(v),
+                Err(_) => {
+                    input.pos = saved_pos;
+                    input.state = saved_state;
+                    (other.func)(input)
+                }
+            }
+        })
+    }
+
+    pub fn many(self) -> TypedParser<Vec<T>> {
+        TypedParser::new(move |input| {
+            let mut out = Vec::new();
+            loop {
+                let before = input.pos;
+                match (self.func)(input) {
+                    Ok(v) => {
+                        out.push(v);
+                        if input.pos == before {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            Ok(out)
+        })
+    }
 }
 
 // Common Fold Functions
@@ -1525,6 +1668,36 @@ mod tests {
             mpc_parse("c", "/* unterminated", &mpc_block_comment("/*", "*/")),
             MpcResult::Err(_)
         ));
+    }
+
+    #[test]
+    fn typed_parser_and_closure_folds() {
+        let offset = 10_i64;
+        let num_p = mpc_apply(mpc_digits(), move |v| {
+            let s = v.downcast::<String>().unwrap();
+            Box::new(s.parse::<i64>().unwrap() + offset)
+        });
+        match mpc_parse("t", "32", &num_p) {
+            MpcResult::Ok(v) => assert_eq!(*v.downcast_ref::<i64>().unwrap(), 42),
+            MpcResult::Err(e) => panic!("unexpected err: {e}"),
+        }
+
+        let pair_p = mpc_and_fn(vec![mpc_digits(), mpc_char(':'), mpc_digits()], move |_n, xs| {
+            let a = xs[0].downcast_ref::<String>().unwrap().parse::<i64>().unwrap();
+            let b = xs[2].downcast_ref::<String>().unwrap().parse::<i64>().unwrap();
+            Box::new(a + b + offset)
+        });
+        assert_eq!(*match mpc_parse("t", "3:4", &pair_p) {
+            MpcResult::Ok(v) => v.downcast::<i64>().unwrap(),
+            MpcResult::Err(e) => panic!("{e}"),
+        }, 17);
+
+        let typed_int = TypedParser::<String>::from_mpc(mpc_tok(mpc_digits()))
+            .map(|s| s.parse::<i64>().unwrap());
+        let typed_pair = typed_int.clone().and(
+            TypedParser::<String>::from_mpc(mpc_sym("+")).and(typed_int),
+        ).map(|(a, (_, b))| a + b);
+        assert_eq!(typed_pair.parse("t", " 12 + 30 ").unwrap(), 42);
     }
 
     trait ExpectOkStr {
