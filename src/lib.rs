@@ -107,6 +107,7 @@ pub enum MpcParserType {
     Count(i32, Box<MpcParser>, fn(i32, Vec<MpcVal>) -> MpcVal),  // Exactly n times
     SepBy(Box<MpcParser>, Box<MpcParser>, fn(i32, Vec<MpcVal>) -> MpcVal),  // Separated by
     SepBy1(Box<MpcParser>, Box<MpcParser>, fn(i32, Vec<MpcVal>) -> MpcVal),  // One or more separated by
+    Not(Box<MpcParser>),  // Zero-width negative lookahead
     // AST Building
     Tag(Box<MpcParser>, String),  // Add tag to result
     Root(Box<MpcParser>),  // Make root of AST
@@ -641,6 +642,22 @@ impl MpcParser {
                 let folded = fold(results.len() as i32, results);
                 MpcResult::Ok(folded)
             }
+            MpcParserType::Not(ref parser) => {
+                let saved_pos = input.pos;
+                let saved_state = input.state;
+                let res = parser.parse(input);
+                input.pos = saved_pos;
+                input.state = saved_state;
+                match res {
+                    MpcResult::Ok(_) => MpcResult::Err(MpcErr::new(
+                        saved_state,
+                        vec![format!("not({})", parser.name)],
+                        format!("unexpected {}", parser.name),
+                        input.peek().unwrap_or('\0'),
+                    )),
+                    MpcResult::Err(_) => MpcResult::Ok(Box::new(())),
+                }
+            }
         }
     }
 }
@@ -748,6 +765,38 @@ pub fn mpc_sepby1(parser: MpcParser, sep: MpcParser, fold: fn(i32, Vec<MpcVal>) 
         name: "sepby1".to_string(),
         parser_type: MpcParserType::SepBy1(Box::new(parser), Box::new(sep), fold),
     }
+}
+
+/// Zero-width negative lookahead: succeeds iff `parser` fails, never consuming input.
+pub fn mpc_not(parser: MpcParser) -> MpcParser {
+    MpcParser {
+        name: format!("not:{}", parser.name),
+        parser_type: MpcParserType::Not(Box::new(parser)),
+    }
+}
+
+/// Fold helper returning the second element (`xs[1]`), useful for `mpc_between`.
+pub fn mpcf_snd(_n: i32, xs: Vec<MpcVal>) -> MpcVal {
+    if xs.len() < 2 {
+        Box::new(())
+    } else {
+        xs.into_iter().nth(1).unwrap()
+    }
+}
+
+/// Parse `inner` delimited by `open` and `close`, returning `inner`'s result.
+pub fn mpc_between(open: MpcParser, close: MpcParser, inner: MpcParser) -> MpcParser {
+    mpc_and(vec![open, inner, close], mpcf_snd)
+}
+
+/// Parse `parser` surrounded by optional whitespace (`mpc_whitespaces()`).
+pub fn mpc_tok(parser: MpcParser) -> MpcParser {
+    mpc_between(mpc_whitespaces(), mpc_whitespaces(), parser)
+}
+
+/// Parse exact string `s` surrounded by optional whitespace (`mpc_whitespaces()`).
+pub fn mpc_sym(s: &str) -> MpcParser {
+    mpc_tok(mpc_string(s))
 }
 
 // Common Fold Functions
@@ -1403,6 +1452,19 @@ mod tests {
         let m2 = mpc_parse_prefix("lex.cpl", m.rest, &mpc_digits()).unwrap();
         assert_eq!(m2.val.downcast_ref::<String>().unwrap(), "123");
         assert_eq!(m2.rest, "\nnext");
+    }
+
+    #[test]
+    fn tok_sym_between_and_negative_lookahead_not() {
+        let kw_or = mpc_and(
+            vec![mpc_string("or"), mpc_not(mpc_or(vec![mpc_alphanum(), mpc_underscore()]))],
+            mpcf_fst,
+        );
+        assert_eq!(mpc_parse("kw", "or ", &mpc_tok(kw_or.clone())).expect_ok_str(), Some("or"));
+        assert!(matches!(mpc_parse("kw", "order", &kw_or), MpcResult::Err(_)));
+
+        let blk = mpc_between(mpc_sym("$("), mpc_sym("$)"), mpc_tok(mpc_ident()));
+        assert_eq!(mpc_parse("blk", " $(  valof_x  $) ", &blk).expect_ok_str(), Some("valof_x"));
     }
 
     trait ExpectOkStr {
