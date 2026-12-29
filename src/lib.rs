@@ -4,6 +4,7 @@
 //!
 //! This is a port of the C library mpc (<https://github.com/orangeduck/mpc>)
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 pub type MpcVal = Box<dyn std::any::Any>;
@@ -112,6 +113,7 @@ pub enum MpcParserType {
     Not(Box<MpcParser>),  // Zero-width negative lookahead
     Apply(Box<MpcParser>, Rc<dyn Fn(MpcVal) -> MpcVal>),  // Closure transform
     AndFn(Vec<Box<MpcParser>>, Rc<dyn Fn(i32, Vec<MpcVal>) -> MpcVal>),  // Sequence with closure fold
+    Ref(Rc<RefCell<Option<MpcParser>>>),  // Lazy forward/recursive parser reference
     // AST Building
     Tag(Box<MpcParser>, String),  // Add tag to result
     Root(Box<MpcParser>),  // Make root of AST
@@ -682,6 +684,18 @@ impl MpcParser {
                 }
                 MpcResult::Ok(fold(results.len() as i32, results))
             }
+            MpcParserType::Ref(ref slot) => {
+                let inner = slot.borrow().as_ref().cloned();
+                match inner {
+                    Some(p) => p.parse(input),
+                    None => MpcResult::Err(MpcErr::new(
+                        input.state,
+                        vec![self.name.clone()],
+                        format!("undefined recursive parser '{}'", self.name),
+                        input.peek().unwrap_or('\0'),
+                    )),
+                }
+            }
         }
     }
 }
@@ -857,6 +871,25 @@ pub fn mpc_trivia(comments: Vec<MpcParser>) -> MpcParser {
 /// Parse `parser` surrounded by custom `trivia` (e.g., whitespace + comments).
 pub fn mpc_tok_with(parser: MpcParser, trivia: MpcParser) -> MpcParser {
     mpc_between(trivia.clone(), trivia, parser)
+}
+
+/// Create a named forward-reference parser for recursive grammars, later bound with `mpc_define`.
+pub fn mpc_new(name: &str) -> MpcParser {
+    MpcParser {
+        name: name.to_string(),
+        parser_type: MpcParserType::Ref(Rc::new(RefCell::new(None))),
+    }
+}
+
+/// Bind a forward-reference parser created by `mpc_new` to its actual definition.
+pub fn mpc_define(target: &MpcParser, inner: MpcParser) -> Result<(), String> {
+    match &target.parser_type {
+        MpcParserType::Ref(slot) => {
+            *slot.borrow_mut() = Some(inner);
+            Ok(())
+        }
+        _ => Err(format!("'{}' was not created with mpc_new", target.name)),
+    }
 }
 
 /// Transform an `MpcParser` output with a closure (no static function pointer required).
@@ -1698,6 +1731,28 @@ mod tests {
             TypedParser::<String>::from_mpc(mpc_sym("+")).and(typed_int),
         ).map(|(a, (_, b))| a + b);
         assert_eq!(typed_pair.parse("t", " 12 + 30 ").unwrap(), 42);
+    }
+
+    #[test]
+    fn recursive_grammars_with_mpc_new_and_mpc_define() {
+        // Mutually recursive: expr -> term (('+' | '-') term)* ; term -> '(' expr ')' | digits
+        let expr = mpc_new("expr");
+        let term = mpc_new("term");
+
+        let parens = mpc_between(mpc_sym("("), mpc_sym(")"), expr.clone());
+        mpc_define(&term, mpc_or(vec![parens, mpc_tok(mpc_digits())])).unwrap();
+        let rest = mpc_many(
+            mpc_and(vec![mpc_or(vec![mpc_sym("+"), mpc_sym("-")]), term.clone()], mpcf_strfold),
+            mpcf_strfold,
+        );
+        mpc_define(&expr, mpc_and(vec![term.clone(), rest], mpcf_strfold)).unwrap();
+
+        let full = mpc_and(vec![expr.clone(), mpc_eoi()], mpcf_fst);
+        assert_eq!(mpc_parse("rec", "((12 + 34) - 5)", &full).expect_ok_str(), Some("12+34-5"));
+
+        // Unbound mpc_new returns descriptive error
+        let unbound = mpc_new("missing");
+        assert!(matches!(mpc_parse("rec", "x", &unbound), MpcResult::Err(_)));
     }
 
     trait ExpectOkStr {
