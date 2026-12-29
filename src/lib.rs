@@ -96,6 +96,7 @@ pub enum MpcParserType {
     NoneOf(String),  // Matches any char not in string
     Satisfy(fn(char) -> bool),  // Matches char satisfying function
     String(String),  // Matches exact string
+    IString(String),  // Matches ASCII case-insensitive string
     Pass,  // Always succeeds, consumes no input
     Fail(String),  // Always fails with message
     Lift(fn() -> MpcVal),  // Consumes no input, returns result of function
@@ -240,6 +241,14 @@ pub fn mpc_string(s: &str) -> MpcParser {
     MpcParser {
         name: format!("string:{}", s),
         parser_type: MpcParserType::String(s.to_string()),
+    }
+}
+
+/// Match `s` ASCII-case-insensitively, returning the original matched slice.
+pub fn mpc_istring(s: &str) -> MpcParser {
+    MpcParser {
+        name: format!("istring:{}", s),
+        parser_type: MpcParserType::IString(s.to_string()),
     }
 }
 
@@ -419,6 +428,28 @@ impl MpcParser {
                     }
                 }
                 MpcResult::Ok(Box::new(s.clone()))
+            }
+            MpcParserType::IString(s) => {
+                let saved_pos = input.pos;
+                let saved_state = input.state;
+                let mut matched = String::new();
+                for expected in s.chars() {
+                    if let Some(c) = input.peek() {
+                        if c.eq_ignore_ascii_case(&expected) {
+                            matched.push(c);
+                            input.advance();
+                        } else {
+                            input.pos = saved_pos;
+                            input.state = saved_state;
+                            return MpcResult::Err(MpcErr::new(saved_state, vec![s.clone()], format!("expected '{}'", s), c));
+                        }
+                    } else {
+                        input.pos = saved_pos;
+                        input.state = saved_state;
+                        return MpcResult::Err(MpcErr::new(saved_state, vec![s.clone()], format!("expected '{}'", s), '\0'));
+                    }
+                }
+                MpcResult::Ok(Box::new(matched))
             }
             MpcParserType::Pass => {
                 MpcResult::Ok(Box::new(()))
@@ -835,6 +866,22 @@ pub fn mpc_tok(parser: MpcParser) -> MpcParser {
 /// Parse exact string `s` surrounded by optional whitespace (`mpc_whitespaces()`).
 pub fn mpc_sym(s: &str) -> MpcParser {
     mpc_tok(mpc_string(s))
+}
+
+/// Match exact keyword `s` followed by a non-identifier boundary.
+pub fn mpc_keyword(s: &str) -> MpcParser {
+    mpc_and(
+        vec![mpc_string(s), mpc_not(mpc_or(vec![mpc_alphanum(), mpc_underscore()]))],
+        mpcf_fst,
+    )
+}
+
+/// Match ASCII-case-insensitive keyword `s` followed by a non-identifier boundary.
+pub fn mpc_ikeyword(s: &str) -> MpcParser {
+    mpc_and(
+        vec![mpc_istring(s), mpc_not(mpc_or(vec![mpc_alphanum(), mpc_underscore()]))],
+        mpcf_fst,
+    )
 }
 
 /// Match a single-line comment starting with `prefix` up to (not including) `\n` or EOF.
@@ -2117,6 +2164,15 @@ mod tests {
 
         let bad = mpca_lang("broken : <missing> ;", &[("broken", &mpc_new("broken"))]);
         assert!(bad.is_err());
+    }
+
+    #[test]
+    fn case_insensitive_string_and_keyword_combinators() {
+        assert_eq!(mpc_parse("k", "ValOf", &mpc_istring("valof")).expect_ok_str(), Some("ValOf"));
+        assert_eq!(mpc_parse("k", "let ", &mpc_keyword("let")).expect_ok_str(), Some("let"));
+        assert!(matches!(mpc_parse("k", "letter", &mpc_keyword("let")), MpcResult::Err(_)));
+        assert_eq!(mpc_parse("k", "SwItChOn ", &mpc_ikeyword("SWITCHON")).expect_ok_str(), Some("SwItChOn"));
+        assert!(matches!(mpc_parse("k", "switchon2", &mpc_ikeyword("SWITCHON")), MpcResult::Err(_)));
     }
 
     trait ExpectOkStr {
