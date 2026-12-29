@@ -731,6 +731,35 @@ impl MpcParser {
     }
 }
 
+/// Streaming match result from `mpc_parse_input`.
+#[derive(Debug)]
+pub struct MpcInputMatch {
+    pub val: MpcVal,
+    pub start: MpcState,
+    pub end: MpcState,
+}
+
+/// Parse from an existing `MpcInput` cursor, preserving `row`/`col`/`pos` across multiple calls.
+pub fn mpc_parse_input<'a>(
+    input: &mut MpcInput<'a>,
+    parser: &MpcParser,
+) -> Result<MpcInputMatch, MpcErr> {
+    let start = input.state;
+    match parser.parse(input) {
+        MpcResult::Ok(val) => Ok(MpcInputMatch {
+            val,
+            start,
+            end: input.state,
+        }),
+        MpcResult::Err(mut e) => {
+            if e.filename.is_empty() {
+                e.filename = input.filename.clone();
+            }
+            Err(e)
+        }
+    }
+}
+
 /// Prefix match result exposing consumed `start..end` `MpcState` and remaining slice.
 #[derive(Debug)]
 pub struct MpcPrefixMatch<'a> {
@@ -2209,6 +2238,21 @@ mod tests {
         );
         let bcpl_ch = mpc_char_lit_with('\'', '*');
         assert_eq!(mpc_parse("b", "'*N'", &bcpl_ch).expect_ok_str(), Some("'*N'"));
+    }
+
+    #[test]
+    fn streaming_parse_input_preserves_multiline_cursor() {
+        let mut input = MpcInput::new("stream.b", "LET\n  x");
+        let m1 = mpc_parse_input(&mut input, &mpc_ident()).unwrap();
+        assert_eq!(m1.val.downcast_ref::<String>().unwrap(), "LET");
+        assert_eq!((m1.start.row, m1.start.col), (0, 0));
+        assert_eq!((m1.end.row, m1.end.col), (0, 3));
+
+        let _ = mpc_parse_input(&mut input, &mpc_whitespaces()).unwrap();
+        let m2 = mpc_parse_input(&mut input, &mpc_ident()).unwrap();
+        assert_eq!(m2.val.downcast_ref::<String>().unwrap(), "x");
+        assert_eq!((m2.start.row, m2.start.col), (1, 2));
+        assert_eq!((m2.end.row, m2.end.col), (1, 3));
     }
 
     trait ExpectOkStr {
