@@ -28,6 +28,7 @@ pub struct MpcErr {
     pub failure: String,
     pub expected: Vec<String>,
     pub received: char,
+    pub fatal: bool,
 }
 
 impl MpcErr {
@@ -39,6 +40,7 @@ impl MpcErr {
             failure,
             expected,
             received,
+            fatal: false,
         }
     }
 
@@ -112,6 +114,7 @@ pub enum MpcParserType {
     SepBy(Box<MpcParser>, Box<MpcParser>, fn(i32, Vec<MpcVal>) -> MpcVal),  // Separated by
     SepBy1(Box<MpcParser>, Box<MpcParser>, fn(i32, Vec<MpcVal>) -> MpcVal),  // One or more separated by
     Not(Box<MpcParser>),  // Zero-width negative lookahead
+    Cut(Box<MpcParser>, Option<String>),  // Non-backtracking commit / fatal error
     Apply(Box<MpcParser>, Rc<dyn Fn(MpcVal) -> MpcVal>),  // Closure transform
     AndFn(Vec<Box<MpcParser>>, Rc<dyn Fn(i32, Vec<MpcVal>) -> MpcVal>),  // Sequence with closure fold
     Ref(Rc<RefCell<Option<MpcParser>>>),  // Lazy forward/recursive parser reference
@@ -561,6 +564,9 @@ impl MpcParser {
                     match parser.parse(input) {
                         MpcResult::Ok(val) => return MpcResult::Ok(val),
                         MpcResult::Err(e) => {
+                            if e.fatal {
+                                return MpcResult::Err(e);
+                            }
                             input.pos = saved_pos;
                             input.state = saved_state;
                             last_err = Some(e);
@@ -580,7 +586,12 @@ impl MpcParser {
                                 break;
                             }
                         }
-                        MpcResult::Err(_) => break,
+                        MpcResult::Err(e) => {
+                            if e.fatal {
+                                return MpcResult::Err(e);
+                            }
+                            break;
+                        }
                     }
                 }
                 let folded = fold(results.len() as i32, results);
@@ -602,7 +613,12 @@ impl MpcParser {
                                 break;
                             }
                         }
-                        MpcResult::Err(_) => break,
+                        MpcResult::Err(e) => {
+                            if e.fatal {
+                                return MpcResult::Err(e);
+                            }
+                            break;
+                        }
                     }
                 }
                 let folded = fold(results.len() as i32, results);
@@ -695,6 +711,16 @@ impl MpcParser {
                     MpcResult::Err(_) => MpcResult::Ok(Box::new(())),
                 }
             }
+            MpcParserType::Cut(ref parser, ref msg) => match parser.parse(input) {
+                MpcResult::Ok(val) => MpcResult::Ok(val),
+                MpcResult::Err(mut e) => {
+                    e.fatal = true;
+                    if let Some(m) = msg {
+                        e.failure = m.clone();
+                    }
+                    MpcResult::Err(e)
+                }
+            },
             MpcParserType::Apply(ref parser, ref f) => match parser.parse(input) {
                 MpcResult::Ok(val) => MpcResult::Ok(f(val)),
                 MpcResult::Err(e) => MpcResult::Err(e),
@@ -873,6 +899,22 @@ pub fn mpc_not(parser: MpcParser) -> MpcParser {
     }
 }
 
+/// Mark failures from `parser` as fatal (non-backtracking across `mpc_or` and `mpc_many`).
+pub fn mpc_cut(parser: MpcParser) -> MpcParser {
+    MpcParser {
+        name: format!("cut:{}", parser.name),
+        parser_type: MpcParserType::Cut(Box::new(parser), None),
+    }
+}
+
+/// Mark failures from `parser` as fatal with a custom error message `msg`.
+pub fn mpc_expect(parser: MpcParser, msg: &str) -> MpcParser {
+    MpcParser {
+        name: format!("expect:{}", parser.name),
+        parser_type: MpcParserType::Cut(Box::new(parser), Some(msg.to_string())),
+    }
+}
+
 /// Fold helper returning the second element (`xs[1]`), useful for `mpc_between`.
 pub fn mpcf_snd(_n: i32, xs: Vec<MpcVal>) -> MpcVal {
     if xs.len() < 2 {
@@ -931,7 +973,7 @@ pub fn mpc_block_comment(open: &str, close: &str) -> MpcParser {
         vec![
             mpc_string(open),
             mpc_many(body_char, mpcf_strfold),
-            mpc_string(close),
+            mpc_expect(mpc_string(close), &format!("unterminated block comment (expected '{}')", close)),
         ],
         mpcf_strfold,
     )
@@ -2253,6 +2295,30 @@ mod tests {
         assert_eq!(m2.val.downcast_ref::<String>().unwrap(), "x");
         assert_eq!((m2.start.row, m2.start.col), (1, 2));
         assert_eq!((m2.end.row, m2.end.col), (1, 3));
+    }
+
+    #[test]
+    fn cut_and_expect_prevent_backtracking_on_fatal_errors() {
+        let trivia = mpc_trivia(vec![mpc_line_comment("//"), mpc_block_comment("/*", "*/")]);
+        match mpc_parse("b", "  /* unterminated", &trivia) {
+            MpcResult::Err(e) => {
+                assert!(e.fatal);
+                assert!(e.failure.contains("unterminated block comment"));
+            }
+            MpcResult::Ok(_) => panic!("expected fatal block comment error"),
+        }
+
+        let alt = mpc_or(vec![
+            mpc_and(vec![mpc_string("let"), mpc_expect(mpc_sym("="), "expected '=' after let")], mpcf_fst),
+            mpc_string("let"),
+        ]);
+        match mpc_parse("b", "let x", &alt) {
+            MpcResult::Err(e) => {
+                assert!(e.fatal);
+                assert_eq!(e.failure, "expected '=' after let");
+            }
+            MpcResult::Ok(_) => panic!("expected fatal cut error"),
+        }
     }
 
     trait ExpectOkStr {
