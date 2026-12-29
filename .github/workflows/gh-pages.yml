@@ -22,7 +22,30 @@ jobs:
         run: |
           rm -f target/doc/.lock
           cp docs/index.html target/doc/index.html
+          cp docs/html4.html target/doc/html4.html
+          cp docs/html3.html target/doc/html3.html
+          cp docs/index.wml target/doc/index.wml
           touch target/doc/.nojekyll
+
+      - name: Install text browsers (lynx, links, elinks, w3m, w3m-img)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lynx links elinks w3m w3m-img
+
+      - name: Timed text-browser & WML verification
+        run: |
+          START_TS=$(date +%s)
+          command -v lynx links elinks w3m
+          test -x /usr/lib/w3m/w3mimgdisplay || find /usr/lib -name w3mimgdisplay | grep -q w3mimgdisplay
+          for f in target/doc/index.html target/doc/html4.html target/doc/html3.html; do
+            T0=$(date +%s%3N)
+            lynx -dump -nolist -width=80 "$f" | head -n 5
+            links -dump -width 80 "$f" | head -n 5
+            elinks -dump -dump-width 80 -no-references "$f" | head -n 5
+            w3m -dump -cols 80 "$f" | head -n 5
+            T1=$(date +%s%3N)
+            echo "Verified $f in $((T1 - T0)) ms"
+          done
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('target/doc/index.wml')"
+          echo "Total text-browser verification time: $(($(date +%s) - START_TS))s"
 
       - name: Deploy to gh-pages
         uses: peaceiris/actions-gh-pages@v4
