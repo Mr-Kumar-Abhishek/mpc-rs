@@ -1459,6 +1459,35 @@ pub fn mpc_int() -> MpcParser {
     mpc_and(vec![mpc_maybe(mpc_oneof("+-")), mpc_digits()], mpcf_strfold)
 }
 
+/// Match an unsigned decimal integer (`[0-9]+`, without consuming leading `+-`).
+pub fn mpc_uint() -> MpcParser {
+    mpc_digits()
+}
+
+/// Match a binary integer literal (`0b`/`0B` followed by `[01]+`).
+pub fn mpc_bin() -> MpcParser {
+    mpc_and(
+        vec![
+            mpc_or(vec![mpc_string("0b"), mpc_string("0B")]),
+            mpc_many1(mpc_oneof("01"), mpcf_strfold),
+        ],
+        mpcf_strfold,
+    )
+}
+
+/// Match a custom-prefixed integer literal in `radix` (`2..=36`), e.g. `mpc_radix("#X", 16)` for BCPL.
+pub fn mpc_radix(prefix: &str, radix: u32) -> MpcParser {
+    let valid: String = "0123456789abcdefghijklmnopqrstuvwxyz"
+        .chars()
+        .take(radix.clamp(2, 36) as usize)
+        .flat_map(|c| if c.is_ascii_alphabetic() { vec![c, c.to_ascii_uppercase()] } else { vec![c] })
+        .collect();
+    mpc_and(
+        vec![mpc_string(prefix), mpc_many1(mpc_oneof(&valid), mpcf_strfold)],
+        mpcf_strfold,
+    )
+}
+
 pub fn mpc_hex() -> MpcParser {
     mpc_and(
         vec![mpc_or(vec![mpc_string("0x"), mpc_string("0X")]), mpc_hexdigits()],
@@ -2505,6 +2534,15 @@ mod tests {
         assert_eq!(expr.parse("p", "1 + 2 * 3").unwrap(), 7);
         assert_eq!(expr.parse("p", "2 ^ 3 ^ 2").unwrap(), 512);
         assert_eq!(expr.parse("p", "-3! + 5").unwrap(), -25);
+    }
+
+    #[test]
+    fn uint_bin_and_custom_radix_parsers() {
+        assert_eq!(mpc_parse("u", "42", &mpc_uint()).expect_ok_str(), Some("42"));
+        assert!(matches!(mpc_parse("u", "-42", &mpc_uint()), MpcResult::Err(_)));
+        assert_eq!(mpc_parse("b", "0b1010", &mpc_bin()).expect_ok_str(), Some("0b1010"));
+        assert_eq!(mpc_parse("h", "#XFF0a", &mpc_radix("#X", 16)).expect_ok_str(), Some("#XFF0a"));
+        assert_eq!(mpc_parse("o", "#755", &mpc_radix("#", 8)).expect_ok_str(), Some("#755"));
     }
 
     trait ExpectOkStr {
