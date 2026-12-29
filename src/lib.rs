@@ -1274,6 +1274,334 @@ pub fn mpca_root(parser: MpcParser) -> MpcParser {
     }
 }
 
+/// Declaratively define recursive `mpc_new` parsers using a BNF-like grammar DSL.
+///
+/// Supported syntax:
+/// - Rules: `name : alt1 | alt2 ;`
+/// - Non-terminal reference: `<name>`
+/// - Exact string literal: `'text'`
+/// - Whitespace-trimmed symbol: `"text"`
+/// - Character-class regex: `/[a-zA-Z_][a-zA-Z0-9_]*/`, `/[0-9]+/`, `/./`
+/// - Grouping & quantifiers: `( ... )`, `*`, `+`, `?`
+pub fn mpca_lang(grammar: &str, rules: &[(&str, &MpcParser)]) -> Result<(), MpcErr> {
+    use std::collections::HashMap;
+    let map: HashMap<&str, &MpcParser> = rules.iter().copied().collect();
+    let mut parser = LangParser::new(grammar, &map);
+    parser.parse_grammar()
+}
+
+/// Alias for `mpca_lang` (C `mpc` API parity).
+pub fn mpca_lang_contents(grammar: &str, rules: &[(&str, &MpcParser)]) -> Result<(), MpcErr> {
+    mpca_lang(grammar, rules)
+}
+
+struct LangParser<'a> {
+    src: &'a str,
+    pos: usize,
+    rules: &'a std::collections::HashMap<&'a str, &'a MpcParser>,
+}
+
+impl<'a> LangParser<'a> {
+    fn new(src: &'a str, rules: &'a std::collections::HashMap<&'a str, &'a MpcParser>) -> Self {
+        Self { src, pos: 0, rules }
+    }
+
+    fn err(&self, msg: &str) -> MpcErr {
+        let consumed = &self.src[..self.pos];
+        let row = consumed.matches('\n').count() as i64;
+        let col = consumed.rsplit('\n').next().map(|s| s.chars().count()).unwrap_or(0) as i64;
+        MpcErr::new(
+            MpcState {
+                pos: self.pos as i64,
+                row,
+                col,
+                term: 0,
+            },
+            vec![],
+            msg.to_string(),
+            self.peek().unwrap_or('\0'),
+        )
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.src[self.pos..].chars().next()
+    }
+
+    fn advance(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.pos += c.len_utf8();
+        Some(c)
+    }
+
+    fn skip_ws(&mut self) {
+        while let Some(c) = self.peek() {
+            if c.is_whitespace() {
+                self.advance();
+            } else if self.src[self.pos..].starts_with("//") {
+                while let Some(ch) = self.advance() {
+                    if ch == '\n' {
+                        break;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn parse_ident(&mut self) -> Result<String, MpcErr> {
+        self.skip_ws();
+        let start = self.pos;
+        while let Some(c) = self.peek() {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        if self.pos == start {
+            return Err(self.err("expected rule name"));
+        }
+        Ok(self.src[start..self.pos].to_string())
+    }
+
+    fn parse_delimited(&mut self, delim: char) -> Result<String, MpcErr> {
+        self.advance(); // consume opening delim
+        let mut out = String::new();
+        while let Some(c) = self.advance() {
+            if c == delim {
+                return Ok(out);
+            } else if c == '\\' {
+                if let Some(esc) = self.advance() {
+                    match esc {
+                        'n' => out.push('\n'),
+                        't' => out.push('\t'),
+                        'r' => out.push('\r'),
+                        other => out.push(other),
+                    }
+                } else {
+                    return Err(self.err("unterminated escape in literal"));
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        Err(self.err("unterminated literal in grammar"))
+    }
+
+    fn parse_grammar(&mut self) -> Result<(), MpcErr> {
+        loop {
+            self.skip_ws();
+            if self.pos >= self.src.len() {
+                break;
+            }
+            let name = self.parse_ident()?;
+            self.skip_ws();
+            if self.advance() != Some(':') {
+                return Err(self.err(&format!("expected ':' after rule '{name}'")));
+            }
+            let body = self.parse_alts()?;
+            self.skip_ws();
+            if self.advance() != Some(';') {
+                return Err(self.err(&format!("expected ';' at end of rule '{name}'")));
+            }
+            let target = self
+                .rules
+                .get(name.as_str())
+                .ok_or_else(|| self.err(&format!("unknown rule '{name}' not in rules table")))?;
+            let tagged = mpca_tag(body, &name);
+            mpc_define(target, tagged).map_err(|e| self.err(&e))?;
+        }
+        Ok(())
+    }
+
+    fn parse_alts(&mut self) -> Result<MpcParser, MpcErr> {
+        let mut alts = vec![self.parse_seq()?];
+        loop {
+            self.skip_ws();
+            if self.peek() == Some('|') {
+                self.advance();
+                alts.push(self.parse_seq()?);
+            } else {
+                break;
+            }
+        }
+        Ok(if alts.len() == 1 {
+            alts.into_iter().next().unwrap()
+        } else {
+            mpc_or(alts)
+        })
+    }
+
+    fn parse_seq(&mut self) -> Result<MpcParser, MpcErr> {
+        let mut items = Vec::new();
+        loop {
+            self.skip_ws();
+            match self.peek() {
+                None | Some('|') | Some(';') | Some(')') => break,
+                _ => items.push(self.parse_quantified()?),
+            }
+        }
+        if items.is_empty() {
+            return Err(self.err("empty alternative in grammar"));
+        }
+        Ok(if items.len() == 1 {
+            items.into_iter().next().unwrap()
+        } else {
+            mpc_and(items, mpcf_fold_ast)
+        })
+    }
+
+    fn parse_quantified(&mut self) -> Result<MpcParser, MpcErr> {
+        let mut p = self.parse_atom()?;
+        self.skip_ws();
+        match self.peek() {
+            Some('*') => {
+                self.advance();
+                p = mpc_many(p, mpcf_fold_ast);
+            }
+            Some('+') => {
+                self.advance();
+                p = mpc_many1(p, mpcf_fold_ast);
+            }
+            Some('?') => {
+                self.advance();
+                p = mpc_maybe(p);
+            }
+            _ => {}
+        }
+        Ok(p)
+    }
+
+    fn parse_atom(&mut self) -> Result<MpcParser, MpcErr> {
+        self.skip_ws();
+        match self.peek() {
+            Some('<') => {
+                self.advance();
+                let rname = self.parse_ident()?;
+                self.skip_ws();
+                if self.advance() != Some('>') {
+                    return Err(self.err("expected '>' after rule reference"));
+                }
+                let target = self
+                    .rules
+                    .get(rname.as_str())
+                    .ok_or_else(|| self.err(&format!("undefined rule reference '<{rname}>'")))?;
+                Ok((*target).clone())
+            }
+            Some('\'') => {
+                let s = self.parse_delimited('\'')?;
+                Ok(mpc_string(&s))
+            }
+            Some('"') => {
+                let s = self.parse_delimited('"')?;
+                Ok(mpc_sym(&s))
+            }
+            Some('/') => {
+                let pat = self.parse_delimited('/')?;
+                compile_mini_regex(&pat).map_err(|e| self.err(&e))
+            }
+            Some('(') => {
+                self.advance();
+                let inner = self.parse_alts()?;
+                self.skip_ws();
+                if self.advance() != Some(')') {
+                    return Err(self.err("expected ')' in grammar group"));
+                }
+                Ok(inner)
+            }
+            other => Err(self.err(&format!("unexpected token {other:?} in grammar"))),
+        }
+    }
+}
+
+fn compile_mini_regex(pat: &str) -> Result<MpcParser, String> {
+    let chars: Vec<char> = pat.chars().collect();
+    let mut i = 0usize;
+    let mut seq = Vec::new();
+    while i < chars.len() {
+        let atom = if chars[i] == '[' {
+            i += 1;
+            let mut neg = false;
+            if i < chars.len() && chars[i] == '^' {
+                neg = true;
+                i += 1;
+            }
+            let mut class_chars = Vec::new();
+            let mut ranges = Vec::new();
+            while i < chars.len() && chars[i] != ']' {
+                if i + 2 < chars.len() && chars[i + 1] == '-' && chars[i + 2] != ']' {
+                    ranges.push((chars[i], chars[i + 2]));
+                    i += 3;
+                } else {
+                    class_chars.push(chars[i]);
+                    i += 1;
+                }
+            }
+            if i >= chars.len() || chars[i] != ']' {
+                return Err("unclosed '[' in regex".to_string());
+            }
+            i += 1;
+            let mut alts = Vec::new();
+            for (a, b) in ranges {
+                alts.push(mpc_range(a, b));
+            }
+            if !class_chars.is_empty() {
+                let s: String = class_chars.into_iter().collect();
+                alts.push(mpc_oneof(&s));
+            }
+            let p = if alts.len() == 1 {
+                alts.into_iter().next().unwrap()
+            } else {
+                mpc_or(alts)
+            };
+            if neg {
+                let mut disallowed = String::new();
+                // Simple negated oneof fallback for common [^...] patterns
+                for c in pat.chars() {
+                    disallowed.push(c);
+                }
+                mpc_and(vec![mpc_not(p), mpc_any()], mpcf_snd)
+            } else {
+                p
+            }
+        } else if chars[i] == '.' {
+            i += 1;
+            mpc_any()
+        } else {
+            let c = chars[i];
+            i += 1;
+            mpc_char(c)
+        };
+        if i < chars.len() {
+            match chars[i] {
+                '*' => {
+                    i += 1;
+                    seq.push(mpc_many(atom, mpcf_strfold));
+                    continue;
+                }
+                '+' => {
+                    i += 1;
+                    seq.push(mpc_many1(atom, mpcf_strfold));
+                    continue;
+                }
+                '?' => {
+                    i += 1;
+                    seq.push(mpc_maybe(atom));
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        seq.push(atom);
+    }
+    Ok(mpc_tok(if seq.len() == 1 {
+        seq.into_iter().next().unwrap()
+    } else {
+        mpc_and(seq, mpcf_strfold)
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1753,6 +2081,42 @@ mod tests {
         // Unbound mpc_new returns descriptive error
         let unbound = mpc_new("missing");
         assert!(matches!(mpc_parse("rec", "x", &unbound), MpcResult::Err(_)));
+    }
+
+    #[test]
+    fn mpca_lang_parses_recursive_expression_grammar_and_reports_errors() {
+        let number = mpc_new("number");
+        let factor = mpc_new("factor");
+        let expr = mpc_new("expr");
+        let calc = mpc_new("calc");
+
+        mpca_lang(
+            r#"
+            number : /[0-9]+/ ;
+            factor : "(" <expr> ")" | <number> ;
+            expr   : <factor> (("+" | "-") <factor>)* ;
+            calc   : <expr> ;
+            "#,
+            &[
+                ("number", &number),
+                ("factor", &factor),
+                ("expr", &expr),
+                ("calc", &calc),
+            ],
+        )
+        .unwrap();
+
+        let full = mpca_root(mpc_and(vec![calc.clone(), mpc_eoi()], mpcf_fst));
+        match mpc_parse("calc.mpc", "12 + (34 - 5)", &full) {
+            MpcResult::Ok(val) => {
+                let ast = val.downcast_ref::<MpcAst>().unwrap();
+                assert!(ast.tag.contains("calc"));
+            }
+            MpcResult::Err(e) => panic!("unexpected err: {e}"),
+        }
+
+        let bad = mpca_lang("broken : <missing> ;", &[("broken", &mpc_new("broken"))]);
+        assert!(bad.is_err());
     }
 
     trait ExpectOkStr {
