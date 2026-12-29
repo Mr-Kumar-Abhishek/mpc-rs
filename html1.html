@@ -1,0 +1,35 @@
+<TITLE>mpc-rs (HTML 1.0)</TITLE>
+<H1>mpc-rs - Micro Parser Combinators for Rust</H1>
+<P>
+<A HREF="index.html">HTML5</A> |
+<A HREF="html4.html">HTML 4.01</A> |
+<A HREF="html3.html">HTML 3.2</A> |
+<A HREF="html2.html">HTML 2.0</A> |
+<A HREF="index.wml">WAP 1.1 (WML)</A>
+</P>
+<P>
+Lightweight, zero-dependency Rust parser combinator library ported from Daniel Holden's C mpc, powering the 1963 CPL compiler.
+</P>
+<H2>Enhancements (#1-#7)</H2>
+<DL>
+<DT>#1 mpc_new / mpc_define
+<DD>Recursive and self-referential grammars
+<DT>#2 mpca_lang
+<DD>Declarative BNF-like grammar DSL
+<DT>#3 mpc_parse_prefix
+<DD>Consumed start..end MpcState and remaining slice
+<DT>#4 mpc_tok / mpc_sym / mpc_between / mpc_not
+<DD>Whitespace tokens, delimiters, negative lookahead
+<DT>#5 TypedParser and mpc_apply / mpc_and_fn
+<DD>Generic typed parser API and closure folds
+<DT>#6 mpc_line_comment / mpc_block_comment / mpc_trivia
+<DD>Configurable comment and trivia skipping
+<DT>#7 MpcAst span()
+<DD>Start..end MpcState span ranges on AST nodes
+</DL>
+<H2>Links</H2>
+<UL>
+<LI><A HREF="micro_parser_combinators_rust/index.html">Rustdoc API</A>
+<LI><A HREF="https://github.com/Mr-Kumar-Abhishek/mpc-rs">GitHub Repository</A>
+</UL>
+<ADDRESS>Abhishek Kumar - MIT License</ADDRESS>
