@@ -17,7 +17,7 @@ For a rough COCOMO-based project cost estimate covering the organic, semi-detach
 
 For the project's Software Development Life Cycle (SDLC), Software Design Document (SDD), Agile sprint roadmap, and Test-Driven Development (TDD) methodology, see [SDLC-SDD-Agile-TDD.md](SDLC-SDD-Agile-TDD.md).
 
-For architecture internals, new combinator APIs (`mpc_new`/`mpc_define`, `mpca_lang`, `mpc_parse_prefix`, `TypedParser<T>`, `mpc_tok`/`mpc_not`, `mpc_trivia`, `MpcAst::span()`), and contributor workflows, see [docs/DEVELOPER-GUIDE.md](docs/DEVELOPER-GUIDE.md).
+For architecture internals, new combinator APIs (`#1`–`#13`: `mpc_new`/`mpc_define`, `mpca_lang`, `mpc_parse_prefix`, `mpc_parse_input`, `TypedParser<T>`, `PrattParser<T>`, `mpc_tok`/`mpc_not`/`mpc_cut`/`mpc_expect`, `mpc_ikeyword`, `mpc_string_lit_with`, `mpc_trivia`, `mpc_radix`, `MpcAst::span()`), and contributor workflows, see [docs/DEVELOPER-GUIDE.md](docs/DEVELOPER-GUIDE.md).
 
 For the 2,000-line parsing performance benchmark report (debug and release profiles), see [report/2000-line-parsing-speed-report.md](report/2000-line-parsing-speed-report.md).
 

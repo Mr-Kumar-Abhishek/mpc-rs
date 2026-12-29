@@ -47,16 +47,44 @@ mpca_lang(
 - `mpc_apply(p, |val| ...)` and `mpc_and_fn(ps, |n, xs| ...)`.
 - `TypedParser::<String>::from_mpc(mpc_tok(mpc_digits())).map(|s| s.parse::<i64>().unwrap())`.
 
-## 3. Build, Test & Documentation Commands
+## 3. Enhancement APIs (`#8`–`#13`)
+
+### Case-Insensitive Strings & Boundary Keywords (#8)
+- `mpc_istring("valof")`: ASCII-case-insensitive literal match returning the original slice.
+- `mpc_keyword("let")` / `mpc_ikeyword("SWITCHON")`: keyword match enforcing a non-identifier boundary (`!([A-Za-z0-9_])`).
+
+### Configurable Escape Literals (#9)
+- `mpc_string_lit_with('"', '*')` and `mpc_char_lit_with('\'', '*')`: support custom escape characters (such as BCPL's `*N`, `*"`, `**`).
+
+### Streaming Cursor API (#10)
+- `mpc_parse_input(&mut input, &parser)` returns `Result<MpcInputMatch, MpcErr>` while preserving `row`/`col`/`pos` across calls on a shared `MpcInput`.
+
+### Non-Backtracking Cut / Expect (#11)
+- `mpc_cut(p)` and `mpc_expect(p, msg)` set `MpcErr::fatal = true`, preventing `mpc_or`, `mpc_many`, and `mpc_many1` from silently backtracking (also used in `mpc_block_comment`).
+
+### Precedence-Climbing / Pratt Expressions (#12)
+```rust
+let expr = PrattParser::new(atom)
+    .prefix(mpc_sym("-"), 5, |x| -x)
+    .postfix(mpc_sym("!"), 6, |x| x * 10)
+    .infix_left(mpc_sym("+"), 1, |a, b| a + b)
+    .infix_right(mpc_sym("^"), 3, |a, b| a.pow(b as u32))
+    .build();
+```
+
+### Unsigned & Custom Radix Literals (#13)
+- `mpc_uint()` (`[0-9]+`, no `+-`), `mpc_bin()` (`0b`/`0B`), and `mpc_radix("#X", 16)` / `mpc_radix("#", 8)`.
+
+## 4. Build, Test & Documentation Commands
 
 ```bash
-cargo test                          # Run all 28 unit tests + 5 perf tests
+cargo test                          # Run all 34 unit tests + 5 perf tests
 cargo test --test perf_2000_lines   # Run 2,000-line scaling benchmarks
 cargo doc --no-deps                 # Build Rustdoc API documentation
 cargo run --example simple_test     # Run smoke example
 ```
 
-## 4. Contribution Checklist
+## 5. Contribution Checklist
 1. Follow TDD: add failing unit tests in `src/lib.rs` (`mod tests`) before implementing a new combinator.
 2. Preserve backwards compatibility for all existing `mpc_*`, `mpcf_*`, and `mpca_*` functions.
 3. Ensure `cargo test` and `cargo doc --no-deps` pass with zero errors before pushing.
