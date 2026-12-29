@@ -1267,6 +1267,19 @@ pub fn mpc_escape_seq() -> MpcParser {
     mpc_and(vec![mpc_escape(), mpc_any()], mpcf_strfold)
 }
 
+fn mpc_delimited_lit_with(delim: char, escape: char) -> MpcParser {
+    let esc_seq = mpc_and(vec![mpc_char(escape), mpc_any()], mpcf_strfold);
+    let disallowed = format!("{delim}{escape}");
+    mpc_and(
+        vec![
+            mpc_char(delim),
+            mpc_many(mpc_or(vec![esc_seq, mpc_noneof(&disallowed)]), mpcf_strfold),
+            mpc_char(delim),
+        ],
+        mpcf_strfold,
+    )
+}
+
 fn mpc_delimited_lit(delim: char, disallowed: &str) -> MpcParser {
     mpc_and(
         vec![
@@ -1278,19 +1291,31 @@ fn mpc_delimited_lit(delim: char, disallowed: &str) -> MpcParser {
     )
 }
 
-pub fn mpc_char_lit() -> MpcParser {
+/// Match a character literal with configurable quote and escape characters.
+pub fn mpc_char_lit_with(quote: char, escape: char) -> MpcParser {
+    let esc_seq = mpc_and(vec![mpc_char(escape), mpc_any()], mpcf_strfold);
+    let disallowed = format!("{quote}{escape}");
     mpc_and(
         vec![
-            mpc_char('\''),
-            mpc_or(vec![mpc_escape_seq(), mpc_noneof("'\\")]),
-            mpc_char('\''),
+            mpc_char(quote),
+            mpc_or(vec![esc_seq, mpc_noneof(&disallowed)]),
+            mpc_char(quote),
         ],
         mpcf_strfold,
     )
 }
 
+/// Match a string literal with configurable quote and escape characters (e.g., `mpc_string_lit_with('"', '*')` for BCPL).
+pub fn mpc_string_lit_with(quote: char, escape: char) -> MpcParser {
+    mpc_delimited_lit_with(quote, escape)
+}
+
+pub fn mpc_char_lit() -> MpcParser {
+    mpc_char_lit_with('\'', '\\')
+}
+
 pub fn mpc_string_lit() -> MpcParser {
-    mpc_delimited_lit('"', "\"\\")
+    mpc_string_lit_with('"', '\\')
 }
 
 pub fn mpc_regex_lit() -> MpcParser {
@@ -2173,6 +2198,17 @@ mod tests {
         assert!(matches!(mpc_parse("k", "letter", &mpc_keyword("let")), MpcResult::Err(_)));
         assert_eq!(mpc_parse("k", "SwItChOn ", &mpc_ikeyword("SWITCHON")).expect_ok_str(), Some("SwItChOn"));
         assert!(matches!(mpc_parse("k", "switchon2", &mpc_ikeyword("SWITCHON")), MpcResult::Err(_)));
+    }
+
+    #[test]
+    fn configurable_escape_string_and_char_literals() {
+        let bcpl_str = mpc_string_lit_with('"', '*');
+        assert_eq!(
+            mpc_parse("b", "\"hello*N*\"world*\"**\"", &bcpl_str).expect_ok_str(),
+            Some("\"hello*N*\"world*\"**\"")
+        );
+        let bcpl_ch = mpc_char_lit_with('\'', '*');
+        assert_eq!(mpc_parse("b", "'*N'", &bcpl_ch).expect_ok_str(), Some("'*N'"));
     }
 
     trait ExpectOkStr {
