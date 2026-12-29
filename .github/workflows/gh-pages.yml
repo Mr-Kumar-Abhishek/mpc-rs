@@ -24,6 +24,8 @@ jobs:
           cp docs/index.html target/doc/index.html
           cp docs/html4.html target/doc/html4.html
           cp docs/html3.html target/doc/html3.html
+          cp docs/html2.html target/doc/html2.html
+          cp docs/html1.html target/doc/html1.html
           cp docs/index.wml target/doc/index.wml
           touch target/doc/.nojekyll
 
@@ -35,7 +37,7 @@ jobs:
           START_TS=$(date +%s)
           command -v lynx links elinks w3m
           test -x /usr/lib/w3m/w3mimgdisplay || find /usr/lib -name w3mimgdisplay | grep -q w3mimgdisplay
-          for f in target/doc/index.html target/doc/html4.html target/doc/html3.html; do
+          for f in target/doc/index.html target/doc/html4.html target/doc/html3.html target/doc/html2.html target/doc/html1.html; do
             T0=$(date +%s%3N)
             lynx -dump -nolist -width=80 "$f" | head -n 5
             links -dump -width 80 "$f" | head -n 5

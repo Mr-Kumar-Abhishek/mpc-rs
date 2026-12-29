@@ -1,0 +1,44 @@
+<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">
+<HTML>
+<HEAD>
+<TITLE>mpc-rs — Micro Parser Combinators for Rust (HTML 2.0)</TITLE>
+</HEAD>
+<BODY>
+<P>
+<STRONG>mpc-rs</STRONG> |
+<A HREF="index.html">HTML5</A> |
+<A HREF="html4.html">HTML 4.01</A> |
+<A HREF="html3.html">HTML 3.2</A> |
+<A HREF="html1.html">HTML 1.0</A> |
+<A HREF="index.wml">WAP 1.1 (WML)</A>
+</P>
+<HR>
+<H1>mpc-rs — Micro Parser Combinators for Rust</H1>
+<P>
+Zero-dependency Rust parser combinator library ported from Daniel Holden's C <CODE>mpc</CODE>, powering the 1963 CPL compiler.
+</P>
+<H2>Enhancements (#1–#7)</H2>
+<DL>
+<DT><STRONG>#1</STRONG> <CODE>mpc_new</CODE> / <CODE>mpc_define</CODE></DT>
+<DD>Recursive and self-referential grammars.</DD>
+<DT><STRONG>#2</STRONG> <CODE>mpca_lang</CODE></DT>
+<DD>Declarative BNF-like grammar DSL.</DD>
+<DT><STRONG>#3</STRONG> <CODE>mpc_parse_prefix</CODE></DT>
+<DD>Consumed <CODE>start..end</CODE> <CODE>MpcState</CODE> and remaining slice.</DD>
+<DT><STRONG>#4</STRONG> <CODE>mpc_tok</CODE> / <CODE>mpc_sym</CODE> / <CODE>mpc_between</CODE> / <CODE>mpc_not</CODE></DT>
+<DD>Whitespace tokens, delimiters, and negative lookahead.</DD>
+<DT><STRONG>#5</STRONG> <CODE>TypedParser</CODE> / <CODE>mpc_apply</CODE></DT>
+<DD>Generic typed parser API and closure-capable folds.</DD>
+<DT><STRONG>#6</STRONG> <CODE>mpc_trivia</CODE></DT>
+<DD>Configurable line/block comment and trivia skipping.</DD>
+<DT><STRONG>#7</STRONG> <CODE>MpcAst::span()</CODE></DT>
+<DD>Start-to-end <CODE>MpcState</CODE> span ranges on AST nodes.</DD>
+</DL>
+<HR>
+<P>
+<A HREF="micro_parser_combinators_rust/index.html">Rustdoc API</A> |
+<A HREF="https://github.com/Mr-Kumar-Abhishek/mpc-rs">GitHub Repository</A>
+</P>
+<ADDRESS>Abhishek Kumar · MIT License</ADDRESS>
+</BODY>
+</HTML>
