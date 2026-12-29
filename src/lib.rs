@@ -645,6 +645,39 @@ impl MpcParser {
     }
 }
 
+/// Prefix match result exposing consumed `start..end` `MpcState` and remaining slice.
+#[derive(Debug)]
+pub struct MpcPrefixMatch<'a> {
+    pub val: MpcVal,
+    pub start: MpcState,
+    pub end: MpcState,
+    pub rest: &'a str,
+}
+
+/// Parse a prefix of `string`, returning the matched value, `start..end` states, and remaining slice.
+pub fn mpc_parse_prefix<'a>(
+    filename: &str,
+    string: &'a str,
+    parser: &MpcParser,
+) -> Result<MpcPrefixMatch<'a>, MpcErr> {
+    let mut input = MpcInput::new(filename, string);
+    let start = input.state;
+    match parser.parse(&mut input) {
+        MpcResult::Ok(val) => Ok(MpcPrefixMatch {
+            val,
+            start,
+            end: input.state,
+            rest: &string[input.pos..],
+        }),
+        MpcResult::Err(mut e) => {
+            if e.filename.is_empty() {
+                e.filename = filename.to_string();
+            }
+            Err(e)
+        }
+    }
+}
+
 // Main parsing function
 pub fn mpc_parse(filename: &str, string: &str, parser: &MpcParser) -> MpcResult {
     let mut input = MpcInput::new(filename, string);
@@ -1357,6 +1390,19 @@ mod tests {
             }
             MpcResult::Err(e) => panic!("unexpected err: {e}"),
         }
+    }
+
+    #[test]
+    fn parse_prefix_returns_consumed_span_and_remaining_slice() {
+        let m = mpc_parse_prefix("lex.cpl", "§123\nnext", &mpc_char('§')).unwrap();
+        assert_eq!(m.val.downcast_ref::<String>().unwrap(), "§");
+        assert_eq!((m.start.pos, m.start.row, m.start.col), (0, 0, 0));
+        assert_eq!((m.end.pos, m.end.row, m.end.col), (1, 0, 1));
+        assert_eq!(m.rest, "123\nnext");
+
+        let m2 = mpc_parse_prefix("lex.cpl", m.rest, &mpc_digits()).unwrap();
+        assert_eq!(m2.val.downcast_ref::<String>().unwrap(), "123");
+        assert_eq!(m2.rest, "\nnext");
     }
 
     trait ExpectOkStr {
