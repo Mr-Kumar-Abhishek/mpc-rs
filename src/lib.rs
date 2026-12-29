@@ -799,6 +799,42 @@ pub fn mpc_sym(s: &str) -> MpcParser {
     mpc_tok(mpc_string(s))
 }
 
+/// Match a single-line comment starting with `prefix` up to (not including) `\n` or EOF.
+pub fn mpc_line_comment(prefix: &str) -> MpcParser {
+    mpc_and(
+        vec![
+            mpc_string(prefix),
+            mpc_many(mpc_noneof("\n"), mpcf_strfold),
+        ],
+        mpcf_strfold,
+    )
+}
+
+/// Match a block comment delimited by `open` and `close`.
+pub fn mpc_block_comment(open: &str, close: &str) -> MpcParser {
+    let body_char = mpc_and(vec![mpc_not(mpc_string(close)), mpc_any()], mpcf_snd);
+    mpc_and(
+        vec![
+            mpc_string(open),
+            mpc_many(body_char, mpcf_strfold),
+            mpc_string(close),
+        ],
+        mpcf_strfold,
+    )
+}
+
+/// Match zero or more whitespace characters or any of the provided comment parsers.
+pub fn mpc_trivia(comments: Vec<MpcParser>) -> MpcParser {
+    let mut alts = vec![mpc_whitespace()];
+    alts.extend(comments);
+    mpc_many(mpc_or(alts), mpcf_strfold)
+}
+
+/// Parse `parser` surrounded by custom `trivia` (e.g., whitespace + comments).
+pub fn mpc_tok_with(parser: MpcParser, trivia: MpcParser) -> MpcParser {
+    mpc_between(trivia.clone(), trivia, parser)
+}
+
 // Common Fold Functions
 
 pub fn mpcf_strfold(_n: i32, xs: Vec<MpcVal>) -> MpcVal {
@@ -1465,6 +1501,30 @@ mod tests {
 
         let blk = mpc_between(mpc_sym("$("), mpc_sym("$)"), mpc_tok(mpc_ident()));
         assert_eq!(mpc_parse("blk", " $(  valof_x  $) ", &blk).expect_ok_str(), Some("valof_x"));
+    }
+
+    #[test]
+    fn comment_and_trivia_skipping_combinators() {
+        let trivia = mpc_trivia(vec![
+            mpc_line_comment("||"),
+            mpc_line_comment("!"),
+            mpc_block_comment("/*", "*/"),
+        ]);
+        let tok_id = mpc_tok_with(mpc_ident(), trivia.clone());
+        let src = "  ! cpl comment\n /* multi\nline */ || eol\n  valof";
+        assert_eq!(mpc_parse("c", src, &tok_id).expect_ok_str(), Some("valof"));
+
+        // EOF-terminated line comment
+        let eof_src = "  x || trailing eof";
+        let m = mpc_parse_prefix("c", eof_src, &tok_id).unwrap();
+        assert_eq!(m.val.downcast_ref::<String>().unwrap(), "x");
+        assert_eq!(m.rest, "");
+
+        // Unterminated block comment fails
+        assert!(matches!(
+            mpc_parse("c", "/* unterminated", &mpc_block_comment("/*", "*/")),
+            MpcResult::Err(_)
+        ));
     }
 
     trait ExpectOkStr {
