@@ -7,7 +7,8 @@
       - mpc_new / mpca_lang<br/>
       - mpc_parse_prefix<br/>
       - TypedParser &amp; trivia<br/>
-      - 28 unit + 5 perf tests
+      - 34 unit + 5 perf tests<br/>
+      - Issues #1-#13 resolved
     </p>
     <p>
       <a href="html1.html">HTML1</a> | <a href="html2.html">HTML2</a> | <a href="html3.html">HTML3</a> | <a href="html4.html">HTML4</a>

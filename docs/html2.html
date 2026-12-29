@@ -18,7 +18,7 @@
 <P>
 Zero-dependency Rust parser combinator library ported from Daniel Holden's C <CODE>mpc</CODE>, powering the 1963 CPL compiler.
 </P>
-<H2>Enhancements (#1–#7)</H2>
+<H2>Enhancements (#1–#13)</H2>
 <DL>
 <DT><STRONG>#1</STRONG> <CODE>mpc_new</CODE> / <CODE>mpc_define</CODE></DT>
 <DD>Recursive and self-referential grammars.</DD>
@@ -34,6 +34,18 @@ Zero-dependency Rust parser combinator library ported from Daniel Holden's C <CO
 <DD>Configurable line/block comment and trivia skipping.</DD>
 <DT><STRONG>#7</STRONG> <CODE>MpcAst::span()</CODE></DT>
 <DD>Start-to-end <CODE>MpcState</CODE> span ranges on AST nodes.</DD>
+<DT><STRONG>#8</STRONG> <CODE>mpc_istring</CODE> / <CODE>mpc_ikeyword</CODE></DT>
+<DD>Case-insensitive string and boundary keyword combinators.</DD>
+<DT><STRONG>#9</STRONG> <CODE>mpc_string_lit_with</CODE></DT>
+<DD>Configurable escape character for string and char literals.</DD>
+<DT><STRONG>#10</STRONG> <CODE>mpc_parse_input</CODE></DT>
+<DD>Streaming <CODE>MpcInput</CODE> cursor API preserving row/col.</DD>
+<DT><STRONG>#11</STRONG> <CODE>mpc_cut</CODE> / <CODE>mpc_expect</CODE></DT>
+<DD>Non-backtracking fatal syntax errors.</DD>
+<DT><STRONG>#12</STRONG> <CODE>PrattParser</CODE></DT>
+<DD>Precedence-climbing / Pratt expression combinator.</DD>
+<DT><STRONG>#13</STRONG> <CODE>mpc_uint</CODE> / <CODE>mpc_bin</CODE> / <CODE>mpc_radix</CODE></DT>
+<DD>Unsigned and custom-prefix radix literal parsers.</DD>
 </DL>
 <HR>
 <P>
